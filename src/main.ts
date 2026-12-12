@@ -424,22 +424,43 @@ export default class AutoIconsPlugin extends Plugin {
 			const resolved = this.settings.inlineTitleIconsEnabled
 				? this.resolveItem(leaf.view.file.path, false)
 				: null;
-			const titles = leaf.view.contentEl.querySelectorAll<HTMLElement>(".inline-title");
+			const contentEl = leaf.view.contentEl;
+			const titles = contentEl.querySelectorAll<HTMLElement>(".inline-title");
+			const existingIcons = () =>
+				Array.from(contentEl.querySelectorAll<HTMLElement>(`.${INLINE_ICON_CLASS}`));
+			if (!resolved || titles.length === 0) {
+				existingIcons().forEach((el) => el.remove());
+				return;
+			}
+			// Obsidian can detach, move, or recreate the .inline-title element
+			// (Live Preview widget rebuilds, preview rerenders, renames),
+			// orphaning our icon elsewhere in the view. Checking only
+			// previousElementSibling then misses the existing icon and inserts
+			// a duplicate on every refresh — and pre-existing duplicates are
+			// never cleaned up. Keep one icon per title's parent, remove the
+			// rest there, then sweep any orphans stranded in other parents.
+			const keepers = new Set<HTMLElement>();
 			titles.forEach((titleEl) => {
-				const previous = titleEl.previousElementSibling;
-				let iconEl =
-					previous instanceof HTMLElement && previous.classList.contains(INLINE_ICON_CLASS)
-						? previous
-						: null;
-				if (!resolved) {
-					iconEl?.remove();
+				const parent = titleEl.parentElement;
+				if (!parent) {
 					return;
 				}
+				const siblings = Array.from(
+					parent.querySelectorAll<HTMLElement>(`:scope > .${INLINE_ICON_CLASS}`)
+				);
+				let iconEl = siblings[0];
+				siblings.slice(1).forEach((el) => el.remove());
 				if (!iconEl) {
 					iconEl = createSpan({ cls: `${ICON_CLASS} ${INLINE_ICON_CLASS}` });
-					titleEl.parentElement?.insertBefore(iconEl, titleEl);
 				}
+				parent.insertBefore(iconEl, titleEl);
+				keepers.add(iconEl);
 				this.updateIconEl(iconEl, resolved);
+			});
+			existingIcons().forEach((el) => {
+				if (!keepers.has(el)) {
+					el.remove();
+				}
 			});
 		});
 	}
